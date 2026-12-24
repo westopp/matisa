@@ -40,6 +40,10 @@ contextBridge.exposeInMainWorld("matisa", {
     ipcRenderer.on("matisa:update-state", listener)
     return () => ipcRenderer.removeListener("matisa:update-state", listener)
   },
+  /** Check the feed now. Joins a check already running, and reports rather
+   *  than repeats a download in progress or one already waiting, so pressing it
+   *  twice is harmless. Resolves with what was found. */
+  checkForUpdates: (): Promise<unknown> => ipcRenderer.invoke("matisa:check-for-updates"),
   /** Replace the bundle and relaunch. THE ENGINE MUST ALREADY BE STOPPED — the
    *  caller owns that, because the caller is the side that speaks to it. This
    *  resolves with ok:false and a reason if the daemon is still listening, and

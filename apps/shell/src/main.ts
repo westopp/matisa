@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { engineLogPath, ensureEngine, waitForEngineStop } from "./engine.js"
 import { cliLinkState, installCliLink } from "./cli-link.js"
 import { opacityFor, readWindowPrefs, saveWindowPrefs } from "./window-prefs.js"
+import { createUpdates } from "./updates.js"
 
 // ────────────────────────────────────────────────────────────────────────────
 // Electron main — a thin supervisor. It guarantees an engine is reachable,
@@ -144,19 +145,6 @@ ipcMain.handle("matisa:notify", (_e, payload: unknown) => {
 // running dev server would be worse than no update at all.
 // ────────────────────────────────────────────────────────────────────────────
 
-type UpdateState =
-  | { readonly phase: "idle" }
-  | { readonly phase: "downloading"; readonly version: string }
-  | { readonly phase: "ready"; readonly version: string }
-  | { readonly phase: "error"; readonly message: string }
-
-let updateState: UpdateState = { phase: "idle" }
-
-const setUpdateState = (next: UpdateState): void => {
-  updateState = next
-  win?.webContents.send("matisa:update-state", next)
-}
-
 // app-update.yml is written into the bundle only when a publish target was
 // configured at build time. A local build has no feed, and checking would throw
 // on every interval — absence is the signal that updates are not this build's
@@ -166,32 +154,39 @@ const updatesConfigured = (): boolean =>
 
 const CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000
 
+// Created at module load so the IPC handlers below always have something to
+// answer with, feed or not. isPackaged and resourcesPath are valid before ready.
+const updates = createUpdates({
+  enabled: updatesConfigured(),
+  currentVersion: app.getVersion(),
+  checkForUpdates: () => autoUpdater.checkForUpdates(),
+  publish: (state) => win?.webContents.send("matisa:update-state", state)
+})
+
 const initUpdates = (): void => {
   if (!updatesConfigured()) return
 
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = false
 
-  autoUpdater.on("update-available", (info) => {
-    setUpdateState({ phase: "downloading", version: info.version })
-  })
-  autoUpdater.on("update-downloaded", (info) => {
-    setUpdateState({ phase: "ready", version: info.version })
-  })
+  autoUpdater.on("update-available", (info) => updates.onAvailable(info.version))
+  autoUpdater.on("update-not-available", () => updates.onNotAvailable())
+  autoUpdater.on("update-downloaded", (info) => updates.onDownloaded(info.version))
   // A failed check is not worth interrupting anyone over — the feed being
   // briefly unreachable is ordinary. It is surfaced, quietly, because a tester
   // whose updates have silently stopped arriving needs some way to find out.
-  autoUpdater.on("error", (err) => {
-    setUpdateState({ phase: "error", message: err.message })
-  })
+  autoUpdater.on("error", (err) => updates.onError(err.message))
 
-  void autoUpdater.checkForUpdates().catch(() => undefined)
-  setInterval(() => {
-    void autoUpdater.checkForUpdates().catch(() => undefined)
-  }, CHECK_INTERVAL_MS)
+  void updates.check()
+  setInterval(() => void updates.check(), CHECK_INTERVAL_MS)
 }
 
-ipcMain.handle("matisa:update-state", () => updateState)
+ipcMain.handle("matisa:update-state", () => updates.state())
+
+// The user asked — the titlebar's Refresh. Same path as the timer, so a press
+// during a check, a download or with an update waiting starts nothing new; the
+// answer is what the window needs to say what was found.
+ipcMain.handle("matisa:check-for-updates", () => updates.check())
 
 // Applying. The renderer has already called engine.shutdown by the time this
 // runs — it speaks the protocol, this side does not — so all that is left is to
@@ -199,7 +194,7 @@ ipcMain.handle("matisa:update-state", () => updateState)
 // rather than throwing keeps the renderer's failure path a message, not a
 // stack trace.
 ipcMain.handle("matisa:apply-update", async () => {
-  if (updateState.phase !== "ready") {
+  if (updates.state().phase !== "ready") {
     return { ok: false, reason: "No update has finished downloading." }
   }
   if (!(await waitForEngineStop())) {
