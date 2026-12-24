@@ -10,7 +10,7 @@
     "desktop": "pnpm --filter @matisa/desktop dev",
     "shell": "pnpm --filter @matisa/shell dev",
     "package": "pnpm --filter @matisa/shell package",
-    "test": "node --import tsx --test packages/*/src/__tests__/*.test.ts apps/*/src/__tests__/*.test.ts",
+    "test": "node --import tsx --test packages/*/src/__tests__/*.test.ts apps/*/src/__tests__/*.test.ts apps/website/scripts/__tests__/*.test.ts",
     "engine": "MATISA_ROOT=$PWD/.matisa node --import tsx apps/engine/src/main.ts",
     "cli": "MATISA_ROOT=$PWD/.matisa node --import tsx apps/cli/src/main.ts"
   },
