@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { Outlet, useNavigate, useParams } from "@tanstack/react-router"
-import { Toaster } from "sonner"
+import { Toaster, toast } from "sonner"
 import type { ProjectId } from "@matisa/core"
 import { useEngine } from "~/store/store.engine"
 import { useUi } from "~/store/store.ui"
 import { isSystemId } from "~/store/store.systems"
 import { withTransition } from "~/lib/view-transition"
 import { Icons } from "~/components/icons"
+import { Spinner } from "~/components/primitives"
+import { checkForUpdates } from "~/lib/native"
+import { describeUpdateCheck } from "~/lib/update-check"
 import { Banner } from "~/components/banner"
 import { Sidebar } from "~/components/sidebar"
 import { RightDrawer } from "~/components/drawer"
@@ -43,6 +46,30 @@ const Titlebar = ({
 }) => {
   const refreshCatalog = useEngine((s) => s.refreshCatalog)
   const failureCount = useEngine((s) => s.failures.length)
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
+
+  // Refresh also asks the shell for an update, so nobody has to quit the app to
+  // find out whether one exists. The shell joins a check already running and
+  // leaves a download or a waiting update alone, so repeated presses are safe;
+  // the flag here only keeps one press from stacking a second toast. One toast
+  // id, so the answer to a later press replaces the earlier one.
+  const refresh = (): void => {
+    void refreshCatalog()
+    if (checkingUpdates) return
+    const pending = checkForUpdates()
+    if (pending === null) return
+    setCheckingUpdates(true)
+    void pending
+      .then((outcome) => {
+        const notice = describeUpdateCheck(outcome)
+        if (notice === null) return
+        toast[notice.tone](notice.title, { id: "update-check", description: notice.description })
+      })
+      .catch(() => {
+        toast.error("Could not check for updates", { id: "update-check" })
+      })
+      .finally(() => setCheckingUpdates(false))
+  }
 
   const theme = useUi((s) => s.theme)
   const toggleTheme = useUi((s) => s.toggleTheme)
@@ -74,8 +101,12 @@ const Titlebar = ({
           </span>
           <span className="tt-track" />
         </button>
-        <button className="ico-btn" title="Refresh" onClick={() => void refreshCatalog()}>
-          <Icons.Refresh size={14} />
+        <button
+          className="ico-btn"
+          title={checkingUpdates ? "Refresh — checking for updates…" : "Refresh, and check for updates"}
+          onClick={refresh}
+        >
+          {checkingUpdates ? <Spinner size={14} /> : <Icons.Refresh size={14} />}
         </button>
         {/* Global, so it belongs to the window rather than to any pane. */}
         <button className="ico-btn" title="Settings" onClick={onOpenSettings}>

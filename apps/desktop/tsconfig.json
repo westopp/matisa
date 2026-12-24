@@ -20,5 +20,8 @@
       "~/*": ["./src/*"]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"],
+  // Tests run under node --test via the workspace script, with node types the
+  // renderer must not see.
+  "exclude": ["src/__tests__"]
 }

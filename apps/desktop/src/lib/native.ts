@@ -11,6 +11,15 @@ export type UpdateState =
   | { readonly phase: "ready"; readonly version: string }
   | { readonly phase: "error"; readonly message: string }
 
+/** What a check the user asked for found. Mirrors the shell's
+ *  UpdateCheckOutcome; `unsupported` is a build with no feed (dev, local). */
+export type UpdateCheckOutcome =
+  | { readonly kind: "unsupported" }
+  | { readonly kind: "current"; readonly version: string }
+  | { readonly kind: "downloading"; readonly version: string }
+  | { readonly kind: "ready"; readonly version: string }
+  | { readonly kind: "error"; readonly message: string }
+
 /** Whether the `matisa` command is on PATH, as the window needs to render it.
  *  `supported: false` means there is nothing to offer — a browser tab, a dev
  *  build, or a platform this does not apply to — and the notice stays away. */
@@ -34,6 +43,7 @@ interface MatisaBridge {
   readonly updateState: () => Promise<UpdateState>
   readonly onUpdateState: (cb: (state: UpdateState) => void) => () => void
   readonly applyUpdate: () => Promise<{ ok: boolean; reason?: string }>
+  readonly checkForUpdates?: () => Promise<UpdateCheckOutcome>
   readonly cliLink: () => Promise<CliLinkState>
   readonly installCli: () => Promise<CliInstallResult>
   readonly windowTranslucent: () => Promise<boolean>
@@ -109,6 +119,11 @@ export const subscribeUpdateState = (cb: (state: UpdateState) => void): (() => v
   void bridge.updateState().then(cb)
   return bridge.onUpdateState(cb)
 }
+
+/** Ask the shell to check for an update now. `null` outside the shell, where
+ *  there is no bundle to update — the caller says nothing in that case. */
+export const checkForUpdates = (): Promise<UpdateCheckOutcome> | null =>
+  window.matisa?.checkForUpdates === undefined ? null : window.matisa.checkForUpdates()
 
 /** Swap the bundle and relaunch.
  *
